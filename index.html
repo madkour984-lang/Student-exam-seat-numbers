@@ -1,0 +1,1963 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام طباعة بطاقات أرقام الجلوس - A4</title>
+
+    <!-- Google Fonts: Cairo & Tajawal -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- SheetJS (xlsx) Primary CDN with Automatic Fallback -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" onerror="window.__loadXlsxFallback && window.__loadXlsxFallback()"></script>
+    <script>
+        window.__loadXlsxFallback = function () {
+            if (typeof XLSX === 'undefined') {
+                const s = document.createElement('script');
+                s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+                document.head.appendChild(s);
+            }
+        };
+        if (typeof XLSX === 'undefined') {
+            window.__loadXlsxFallback();
+        }
+
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Cairo', 'Tajawal', 'Segoe UI', 'Tahoma', 'sans-serif'],
+                    }
+                }
+            }
+        };
+    </script>
+
+    <!-- Dynamic @page style container updated via JS when switching Portrait/Landscape -->
+    <style id="dynamic-page-style">
+        @page {
+            size: A4 portrait;
+            margin: 0;
+        }
+    </style>
+
+    <style>
+        body {
+            font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+
+        /* Custom subtle scrollbars */
+        ::-webkit-scrollbar {
+            width: 7px;
+            height: 7px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #e2e8f0;
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #94a3b8;
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* A4 Page Sheet Styling */
+        .a4-page {
+            background: #ffffff;
+            box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.16), 0 8px 10px -6px rgba(15, 23, 42, 0.1);
+            box-sizing: border-box;
+            position: relative;
+            overflow: hidden;
+            margin: 0 auto 24px auto;
+            display: grid;
+            direction: rtl;
+            transition: width 0.2s ease, height 0.2s ease;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+
+        .a4-page.portrait {
+            width: 210mm;
+            height: 297mm;
+        }
+
+        .a4-page.landscape {
+            width: 297mm;
+            height: 210mm;
+        }
+
+        /* Individual Seat Card Styling */
+        .seat-card {
+            box-sizing: border-box;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            overflow: hidden;
+            background-color: #ffffff;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        .seat-card-empty {
+            visibility: hidden;
+        }
+
+        /* Optional Corner Cut Marks */
+        .cut-mark {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            pointer-events: none;
+            z-index: 2;
+        }
+        .cut-mark-tl { top: 0; left: 0; border-top: 1.5px solid #64748b; border-left: 1.5px solid #64748b; }
+        .cut-mark-tr { top: 0; right: 0; border-top: 1.5px solid #64748b; border-right: 1.5px solid #64748b; }
+        .cut-mark-bl { bottom: 0; left: 0; border-bottom: 1.5px solid #64748b; border-left: 1.5px solid #64748b; }
+        .cut-mark-br { bottom: 0; right: 0; border-bottom: 1.5px solid #64748b; border-right: 1.5px solid #64748b; }
+
+        /* Template Empty Placeholder Dotted Line */
+        .template-placeholder-line {
+            display: inline-block;
+            min-width: 72px;
+            border-bottom: 1.5px dotted #94a3b8;
+            height: 0.9em;
+            vertical-align: baseline;
+            margin-right: 4px;
+            opacity: 0.75;
+        }
+
+        /* Preview zoom wrapper */
+        #pages-scale-wrapper {
+            transform-origin: top center;
+            transition: transform 0.18s ease-out;
+        }
+
+        input[type="range"] {
+            accent-color: #2563eb;
+        }
+
+        /* =========================================================
+           EXACT PRINT STYLES (SINGLE-SIDED A4)
+           Hides all UI controls and prints only exact A4 sheets.
+           ========================================================= */
+        @media print {
+            html, body {
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+                width: auto !important;
+                height: auto !important;
+                overflow: visible !important;
+            }
+
+            .no-print {
+                display: none !important;
+            }
+
+            #app-layout {
+                display: block !important;
+                height: auto !important;
+                overflow: visible !important;
+            }
+
+            #preview-pane {
+                display: block !important;
+                width: 100% !important;
+                height: auto !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                overflow: visible !important;
+                background: #ffffff !important;
+            }
+
+            #preview-scroll-area {
+                display: block !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                overflow: visible !important;
+                height: auto !important;
+            }
+
+            #pages-scale-wrapper {
+                transform: none !important;
+                width: auto !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+
+            .page-label-badge {
+                display: none !important;
+            }
+
+            .a4-page {
+                margin: 0 !important;
+                box-shadow: none !important;
+                border: none !important;
+                page-break-after: always !important;
+                break-after: page !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+
+            .a4-page:last-child {
+                page-break-after: auto !important;
+                break-after: auto !important;
+            }
+        }
+    </style>
+</head>
+<body class="h-screen overflow-hidden flex flex-col">
+
+    <!-- Toast Notification Container (Replaces alert/confirm) -->
+    <div id="toast-container" class="no-print fixed bottom-5 left-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+
+    <!-- Data Preview Modal (Hidden by default) -->
+    <div id="data-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <div>
+                    <h3 class="text-sm sm:text-base font-extrabold text-slate-800">معاينة جدول البيانات المقروءة (أول 10 صفوف)</h3>
+                    <p id="modal-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+                </div>
+                <button id="close-modal-btn" type="button" class="p-2 rounded-xl hover:bg-slate-200 text-slate-600 transition cursor-pointer" title="إغلاق">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="flex-1 overflow-auto p-4">
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table id="modal-preview-table" class="w-full text-right border-collapse text-xs">
+                        <thead class="bg-slate-100 text-slate-700 font-bold"></thead>
+                        <tbody class="divide-y divide-slate-200 text-slate-700"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+                <button id="close-modal-footer-btn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition cursor-pointer">إغلاق</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Header Bar (Hidden on Print) -->
+    <header class="no-print bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3 shrink-0 shadow-xs z-20">
+        <div class="flex items-center gap-3">
+            <!-- Mobile Sidebar Toggle -->
+            <button id="mobile-menu-btn" type="button" class="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" title="إعدادات الطباعة">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+                </svg>
+            </button>
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center shadow-md shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-base sm:text-lg font-extrabold text-slate-800 leading-tight">طباعة بطاقات أرقام الجلوس</h1>
+                <p class="text-xs text-slate-500 hidden sm:block">تصدير مباشر من إكسل إلى ورق A4 (طباعة وجه واحد فقط)</p>
+            </div>
+        </div>
+
+        <!-- Stats & Primary Print Action -->
+        <div class="flex items-center gap-2 sm:gap-3">
+            <div class="hidden md:flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">
+                <span>الطلاب: <strong id="stat-students" class="text-blue-700">0</strong></span>
+                <span class="text-slate-300">|</span>
+                <span>الصفحات (A4): <strong id="stat-pages" class="text-indigo-700">1</strong></span>
+                <span class="text-slate-300">|</span>
+                <span id="stat-per-page" class="text-slate-600">10 بطاقات / صفحة</span>
+            </div>
+
+            <button id="print-btn" type="button" class="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white font-bold text-sm px-4 py-2 rounded-xl shadow-md shadow-blue-600/20 transition cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                </svg>
+                <span>طباعة / حفظ PDF</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main App Container -->
+    <div id="app-layout" class="flex flex-1 overflow-hidden relative">
+
+        <!-- Mobile Backdrop -->
+        <div id="sidebar-backdrop" class="no-print fixed inset-0 bg-slate-900/40 z-30 hidden lg:hidden"></div>
+
+        <!-- =========================================================
+             RIGHT SIDEBAR: CONTROLS & SETTINGS (Hidden on Print)
+             ========================================================= -->
+        <aside id="sidebar" class="no-print fixed lg:static inset-y-0 right-0 z-40 w-80 sm:w-96 bg-white border-l border-slate-200 flex flex-col shrink-0 transform translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out shadow-xl lg:shadow-none">
+
+            <!-- Sidebar Tabs -->
+            <div class="p-2.5 border-b border-slate-200 bg-slate-50/80 grid grid-cols-3 gap-1.5 shrink-0">
+                <button type="button" data-tab="data" class="tab-btn py-2 px-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 bg-blue-600 text-white shadow-xs cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    <span>1. ملف الإكسل</span>
+                </button>
+                <button type="button" data-tab="layout" class="tab-btn py-2 px-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 text-slate-600 hover:bg-slate-200/70 cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
+                    <span>2. تخطيط A4</span>
+                </button>
+                <button type="button" data-tab="fields" class="tab-btn py-2 px-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 text-slate-600 hover:bg-slate-200/70 cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+                    <span>3. الحقول والتنسيق</span>
+                </button>
+            </div>
+
+            <!-- Sidebar Scrollable Content -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+                <!-- ==================== TAB 1: EXCEL FILE & DATA ==================== -->
+                <div id="tab-data" class="tab-panel space-y-4">
+                    <!-- Upload Dropzone -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-2">استيراد ملف الطلاب (Excel / CSV)</label>
+                        <div id="dropzone" class="border-2 border-dashed border-blue-300 hover:border-blue-500 bg-blue-50/50 hover:bg-blue-50 rounded-2xl p-5 text-center cursor-pointer transition group">
+                            <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv,.xlsm" class="hidden">
+                            <div class="w-11 h-11 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-2.5 group-hover:scale-105 transition">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                                </svg>
+                            </div>
+                            <p class="text-sm font-bold text-slate-700">اضغط لاختيار ملف إكسل أو اسحبه هنا</p>
+                            <p class="text-xs text-slate-500 mt-1">يدعم صيغ .xlsx و .xls و .csv</p>
+                        </div>
+                    </div>
+
+                    <!-- Error Box (Shown only if reading fails) -->
+                    <div id="file-error-box" class="hidden bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-3 text-xs space-y-1">
+                        <div class="font-extrabold flex items-center gap-1.5">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                            <span>تعذر قراءة الملف</span>
+                        </div>
+                        <p id="file-error-message" class="leading-relaxed"></p>
+                    </div>
+
+                    <!-- Loaded File Status Card (Green visual confirmation) -->
+                    <div id="file-status-card" class="hidden bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 space-y-2.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5 text-emerald-800 font-extrabold text-xs">
+                                    <svg class="w-4 h-4 shrink-0 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                    <span id="status-filename" class="truncate"></span>
+                                </div>
+                                <div class="text-[11px] text-emerald-700 mt-1 space-y-0.5">
+                                    <div>الورقة: <strong id="status-sheetname"></strong> | الطلاب: <strong id="status-count">0</strong></div>
+                                    <div id="status-columns" class="text-[10px] text-emerald-700/90 leading-relaxed break-words"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Sheet Selector & Header Row Control -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-emerald-200/80">
+                            <div id="sheet-selector-wrap">
+                                <label for="sheet-selector" class="block text-[11px] font-bold text-emerald-900 mb-1">ورقة العمل (Sheet)</label>
+                                <select id="sheet-selector" class="w-full bg-white border border-emerald-300 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"></select>
+                            </div>
+                            <div>
+                                <label for="header-row-input" class="block text-[11px] font-bold text-emerald-900 mb-1">صف العناوين (رقم الصف)</label>
+                                <input id="header-row-input" type="number" min="1" max="50" value="1" class="w-full bg-white border border-emerald-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            </div>
+                        </div>
+
+                        <!-- Preview Table Button -->
+                        <button id="open-data-modal-btn" type="button" class="w-full py-2 px-3 rounded-xl bg-white hover:bg-emerald-100/70 text-emerald-800 border border-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                            <span>معاينة جدول البيانات (أول 10 صفوف)</span>
+                        </button>
+                    </div>
+
+                    <!-- Action Buttons: Download Excel Template & Clear Data -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button id="download-template-btn" type="button" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                            </svg>
+                            <span>تحميل نموذج إكسل جاهز</span>
+                        </button>
+                        <button id="clear-data-main-btn" type="button" class="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                            </svg>
+                            <span>مسح البيانات</span>
+                        </button>
+                    </div>
+
+                    <!-- Prominent Toggle Switch: Show / Hide Committee Number -->
+                    <div class="bg-blue-50/80 p-3.5 rounded-2xl border border-blue-200 flex items-center justify-between gap-3">
+                        <div>
+                            <label for="toggle-committee-quick" class="text-xs font-extrabold text-blue-950 block cursor-pointer">إظهار رقم اللجنة في البطاقة</label>
+                            <p class="text-[11px] text-blue-700/80 mt-0.5">إظهار أو إخفاء سطر اللجنة بالكامل في المعاينة والطباعة</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                            <input type="checkbox" id="toggle-committee-quick" checked class="sr-only peer">
+                            <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:bg-blue-600 after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:-translate-x-5"></div>
+                        </label>
+                    </div>
+
+                    <!-- Filter by Committee -->
+                    <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <label for="committee-filter" class="text-xs font-bold text-slate-700">تصفية حسب رقم اللجنة</label>
+                            <span id="committee-count-badge" class="text-[11px] bg-blue-100 text-blue-700 font-bold px-2 py-0.5 rounded-lg">الكل</span>
+                        </div>
+                        <select id="committee-filter" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="ALL">جميع اللجان</option>
+                        </select>
+                    </div>
+
+                    <!-- Summary Card -->
+                    <div class="bg-indigo-50/70 border border-indigo-100 rounded-2xl p-3.5 space-y-2">
+                        <h3 class="text-xs font-extrabold text-indigo-900">ملخص الطباعة الحالي</h3>
+                        <div class="grid grid-cols-2 gap-2 text-center">
+                            <div class="bg-white rounded-xl p-2 border border-indigo-100">
+                                <div class="text-[11px] text-slate-500">الطلاب المقروءون</div>
+                                <div id="stat-students-side" class="text-lg font-extrabold text-blue-700">0</div>
+                            </div>
+                            <div class="bg-white rounded-xl p-2 border border-indigo-100">
+                                <div class="text-[11px] text-slate-500">صفحات A4 (وجه واحد)</div>
+                                <div id="stat-pages-side" class="text-lg font-extrabold text-indigo-700">1</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ==================== TAB 2: A4 LAYOUT & CARD SIZE ==================== -->
+                <div id="tab-layout" class="tab-panel hidden space-y-4">
+                    <!-- Paper Orientation -->
+                    <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2.5">
+                        <label class="block text-xs font-bold text-slate-700">اتجاه ورقة A4 (وجه واحد فقط)</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" id="orient-portrait" class="orient-btn py-2.5 px-3 rounded-xl border-2 border-blue-600 bg-blue-50 text-blue-700 font-bold text-xs flex flex-col items-center gap-1.5 transition cursor-pointer">
+                                <div class="w-5 h-7 border-2 border-current rounded-sm"></div>
+                                <span>رأسي (Portrait)</span>
+                                <span class="text-[10px] opacity-75">210 × 297 ملم</span>
+                            </button>
+                            <button type="button" id="orient-landscape" class="orient-btn py-2.5 px-3 rounded-xl border-2 border-slate-200 bg-white text-slate-600 hover:border-slate-300 font-bold text-xs flex flex-col items-center gap-1.5 transition cursor-pointer">
+                                <div class="w-7 h-5 border-2 border-current rounded-sm my-1"></div>
+                                <span>أفقي (Landscape)</span>
+                                <span class="text-[10px] opacity-75">297 × 210 ملم</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Grid Distribution (Controls Card Size per Page) -->
+                    <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-3.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-700">توزيع وحجم البطاقات بالصفحة</span>
+                            <span id="grid-summary-badge" class="text-[11px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-lg">10 بطاقات / وجه</span>
+                        </div>
+
+                        <!-- Columns -->
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <label for="input-cols" class="font-semibold text-slate-600">عدد الأعمدة (أفقياً)</label>
+                                <span id="val-cols" class="font-extrabold text-blue-700">2</span>
+                            </div>
+                            <input id="input-cols" type="range" min="1" max="4" value="2" class="w-full cursor-pointer">
+                            <div class="flex justify-between text-[10px] text-slate-400 px-0.5">
+                                <span>1 (عريض)</span><span>2</span><span>3</span><span>4 (صغير)</span>
+                            </div>
+                        </div>
+
+                        <!-- Rows -->
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <label for="input-rows" class="font-semibold text-slate-600">عدد الصفوف (رأسياً)</label>
+                                <span id="val-rows" class="font-extrabold text-blue-700">5</span>
+                            </div>
+                            <input id="input-rows" type="range" min="1" max="8" value="5" class="w-full cursor-pointer">
+                            <div class="flex justify-between text-[10px] text-slate-400 px-0.5">
+                                <span>1</span><span>3</span><span>5 (الافتراضي)</span><span>8</span>
+                            </div>
+                        </div>
+
+                        <!-- Quick Presets -->
+                        <div class="pt-1">
+                            <span class="block text-[11px] font-semibold text-slate-500 mb-1.5">قوالب توزيع سريعة:</span>
+                            <div class="grid grid-cols-3 gap-1.5">
+                                <button type="button" data-preset="2x5" class="preset-btn py-1.5 px-2 rounded-lg bg-white border border-slate-300 hover:border-blue-500 hover:text-blue-700 text-[11px] font-bold transition cursor-pointer">2×5 (10 بطاقات)</button>
+                                <button type="button" data-preset="2x4" class="preset-btn py-1.5 px-2 rounded-lg bg-white border border-slate-300 hover:border-blue-500 hover:text-blue-700 text-[11px] font-bold transition cursor-pointer">2×4 (8 بطاقات)</button>
+                                <button type="button" data-preset="3x4" class="preset-btn py-1.5 px-2 rounded-lg bg-white border border-slate-300 hover:border-blue-500 hover:text-blue-700 text-[11px] font-bold transition cursor-pointer">3×4 (12 بطاقة)</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Margins, Gaps & Cut Marks -->
+                    <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-3.5">
+                        <span class="block text-xs font-bold text-slate-700">الهوامش والمسافات (بالمليمتر)</span>
+
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <label for="input-gap" class="font-semibold text-slate-600">المسافة بين البطاقات (Gap)</label>
+                                <span id="val-gap" class="font-extrabold text-blue-700">4 ملم</span>
+                            </div>
+                            <input id="input-gap" type="range" min="0" max="20" step="1" value="4" class="w-full cursor-pointer">
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <label for="input-margin" class="font-semibold text-slate-600">هوامش صفحة A4</label>
+                                <span id="val-margin" class="font-extrabold text-blue-700">10 ملم</span>
+                            </div>
+                            <input id="input-margin" type="range" min="4" max="25" step="1" value="10" class="w-full cursor-pointer">
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <label for="input-padding" class="font-semibold text-slate-600">الحشوة الداخلية للبطاقة</label>
+                                <span id="val-padding" class="font-extrabold text-blue-700">5 ملم</span>
+                            </div>
+                            <input id="input-padding" type="range" min="2" max="18" step="1" value="5" class="w-full cursor-pointer">
+                        </div>
+
+                        <div class="flex items-center justify-between pt-2 border-t border-slate-200/80">
+                            <label for="toggle-cut-marks" class="text-xs font-bold text-slate-700 cursor-pointer">إظهار علامات القص (Cut Marks)</label>
+                            <input type="checkbox" id="toggle-cut-marks" class="w-4 h-4 rounded accent-blue-600 cursor-pointer">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ==================== TAB 3: FIELDS & CARD DESIGN ==================== -->
+                <div id="tab-fields" class="tab-panel hidden space-y-4">
+
+                    <!-- Prominent Committee Number Toggle (Synced with Tab 1) -->
+                    <div class="bg-blue-50/80 p-3.5 rounded-2xl border border-blue-200 flex items-center justify-between gap-2">
+                        <label for="toggle-committee-main" class="text-xs font-extrabold text-blue-950 cursor-pointer">إظهار رقم اللجنة</label>
+                        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                            <input type="checkbox" id="toggle-committee-main" checked class="sr-only peer">
+                            <div class="w-10 h-5 bg-slate-300 rounded-full peer peer-checked:bg-blue-600 after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:-translate-x-5"></div>
+                        </label>
+                    </div>
+
+                    <!-- Optional School/Exam Header -->
+                    <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <label for="toggle-school-header" class="text-xs font-bold text-slate-700 cursor-pointer">عنوان ترويسة أعلى البطاقة (اختياري)</label>
+                            <input type="checkbox" id="toggle-school-header" class="w-4 h-4 rounded accent-blue-600 cursor-pointer">
+                        </div>
+                        <input type="text" id="input-school-header" value="بطاقة رقم الجلوس - اختبارات نهاية الفصل" placeholder="مثال: مدرسة ... - العام الدراسي" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+
+                    <!-- Column Mapping & Field Labels -->
+                    <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-3">
+                        <span class="block text-xs font-bold text-slate-700">ربط أعمدة إكسل وتعديل التسميات</span>
+                        <p class="text-[11px] text-slate-500">يمكنك تعديل التسمية الظاهرة أو اختيار العمود المقابل من ملف الإكسل.</p>
+                        <div id="fields-mapping-container" class="space-y-2.5"></div>
+                    </div>
+
+                    <!-- Typography & Border Styling -->
+                    <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-3.5">
+                        <span class="block text-xs font-bold text-slate-700">تنسيق الخط وإطار البطاقة</span>
+
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <label for="input-font-size" class="font-semibold text-slate-600">حجم الخط داخل البطاقة</label>
+                                <span id="val-font-size" class="font-extrabold text-blue-700">15 px</span>
+                            </div>
+                            <input id="input-font-size" type="range" min="10" max="26" step="1" value="15" class="w-full cursor-pointer">
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <label for="input-line-height" class="font-semibold text-slate-600">تباعد الأسطر</label>
+                                <span id="val-line-height" class="font-extrabold text-blue-700">1.6</span>
+                            </div>
+                            <input id="input-line-height" type="range" min="1.2" max="2.4" step="0.1" value="1.6" class="w-full cursor-pointer">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label for="input-border-style" class="block text-[11px] font-semibold text-slate-600 mb-1">نوع الإطار</label>
+                                <select id="input-border-style" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                                    <option value="solid" selected>مفرد متصل (Solid)</option>
+                                    <option value="double">مزدوج (Double)</option>
+                                    <option value="dashed">منقط للقص (Dashed)</option>
+                                    <option value="none">بدون إطار (None)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="input-border-width" class="block text-[11px] font-semibold text-slate-600 mb-1">سُمك الإطار</label>
+                                <select id="input-border-width" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                                    <option value="1">رفيع (1px)</option>
+                                    <option value="1.5" selected>متوسط (1.5px)</option>
+                                    <option value="2">عريض (2px)</option>
+                                    <option value="3">سميك (3px)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <div class="flex justify-between text-[11px] mb-1">
+                                    <label for="input-border-radius" class="font-semibold text-slate-600">استدارة الزوايا</label>
+                                    <span id="val-border-radius" class="font-bold text-blue-700">6px</span>
+                                </div>
+                                <input id="input-border-radius" type="range" min="0" max="18" step="1" value="6" class="w-full cursor-pointer">
+                            </div>
+                            <div>
+                                <label for="input-text-align" class="block text-[11px] font-semibold text-slate-600 mb-1">محاذاة النص</label>
+                                <select id="input-text-align" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                                    <option value="right" selected>يمين (الافتراضي)</option>
+                                    <option value="center">توسيط</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between pt-1 border-t border-slate-200/80">
+                            <label for="toggle-bold-values" class="text-xs font-semibold text-slate-700 cursor-pointer">تغليظ خط جميع القيم (Bold)</label>
+                            <input type="checkbox" id="toggle-bold-values" class="w-4 h-4 rounded accent-blue-600 cursor-pointer">
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </aside>
+
+        <!-- =========================================================
+             LEFT MAIN AREA: LIVE A4 PREVIEW
+             ========================================================= -->
+        <main id="preview-pane" class="flex-1 flex flex-col bg-slate-200/80 overflow-hidden relative">
+
+            <!-- Preview Zoom & Info Bar (Hidden on Print) -->
+            <div class="no-print bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-2 text-xs font-bold text-slate-600">
+                    <span id="preview-status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                    <span id="preview-status-text">معاينة نموذج فارغ (A4 - وجه واحد)</span>
+                </div>
+
+                <!-- Zoom Controls -->
+                <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                    <button id="zoom-out-btn" type="button" class="w-7 h-7 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-700 font-bold transition cursor-pointer" title="تصغير">-</button>
+                    <span id="zoom-level-text" class="text-xs font-extrabold text-slate-700 w-11 text-center">80%</span>
+                    <button id="zoom-in-btn" type="button" class="w-7 h-7 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-700 font-bold transition cursor-pointer" title="تكبير">+</button>
+                    <button id="zoom-fit-btn" type="button" class="px-2.5 h-7 rounded-lg bg-white hover:bg-blue-50 hover:text-blue-700 border border-slate-200 text-[11px] font-bold text-slate-600 transition cursor-pointer">ملائمة</button>
+                </div>
+            </div>
+
+            <!-- Template Mode Info Banner (Hidden when data is loaded & Hidden on Print) -->
+            <div id="template-mode-banner" class="no-print bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-2 text-xs font-bold text-amber-900">
+                    <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <span>معاينة نموذج فارغ (لا توجد بيانات محمّلة بعد) — ارفع ملف الإكسل لتعبئة البطاقات تلقائياً</span>
+                </div>
+                <button id="banner-upload-btn" type="button" class="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] transition cursor-pointer shadow-xs">
+                    رفع ملف إكسل الآن
+                </button>
+            </div>
+
+            <!-- Scrollable A4 Sheets Container -->
+            <div id="preview-scroll-area" class="flex-1 overflow-auto p-4 sm:p-8 flex justify-center">
+                <div id="pages-scale-wrapper">
+                    <!-- A4 pages (Empty Template or Real Data) are dynamically rendered here -->
+                    <div id="pages-container"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- =========================================================
+         APPLICATION JAVASCRIPT LOGIC
+         ========================================================= -->
+    <script>
+        /**
+         * Sample rows used ONLY inside the downloadable Excel template file
+         * (The application always starts with 0 students and shows a blank A4 template preview)
+         */
+        const TEMPLATE_STUDENTS = [
+            { 'الاسم': 'أسامه أحمد عايد العنزي', 'الصف / الشعبة': 'سادس / 1', 'رقم اللجنة': 'لجنة (1) سادس', 'رقم الكشف': '1' },
+            { 'الاسم': 'بدر سعد نبيل فرج', 'الصف / الشعبة': 'سادس / 1', 'رقم اللجنة': 'لجنة (1) سادس', 'رقم الكشف': '2' },
+            { 'الاسم': 'خالد على شيشان الخالدي', 'الصف / الشعبة': 'سادس / 1', 'رقم اللجنة': 'لجنة (1) سادس', 'رقم الكشف': '3' },
+            { 'الاسم': 'سحيم علي سحيم المطيري', 'الصف / الشعبة': 'سادس / 1', 'رقم اللجنة': 'لجنة (1) سادس', 'رقم الكشف': '4' }
+        ];
+
+        /**
+         * Centralized Application State
+         */
+        const state = {
+            workbook: null,
+            fileName: '',
+            sheetNames: [],
+            activeSheetName: '',
+            rawRows: [],          // 2D array from active sheet
+            headerRowIndex: 0,    // 0-based index of detected/selected header row
+            headers: [],
+            students: [],         // Empty at startup -> triggers Blank A4 Template Preview
+            selectedCommittee: 'ALL',
+            sectionColumn: '',    // Optional separate Section (الشعبة) column
+            orientation: 'portrait', // 'portrait' | 'landscape'
+            cols: 2,
+            rows: 5,
+            gapMm: 4,
+            marginMm: 10,
+            paddingMm: 5,
+            fontSize: 15,
+            lineHeight: 1.6,
+            borderStyle: 'solid', // 'solid' | 'double' | 'dashed' | 'none'
+            borderWidth: 1.5,
+            borderRadius: 6,
+            textAlign: 'right',
+            boldValues: false,
+            showCutMarks: false,
+            showSchoolHeader: false,
+            schoolHeaderText: 'بطاقة رقم الجلوس - اختبارات نهاية الفصل',
+            zoom: 0.78,
+            fields: [
+                { id: 'name', label: 'الاسم', column: '', visible: true, isBold: true },
+                { id: 'grade', label: 'الصف / الشعبة', column: '', visible: true, isBold: false },
+                { id: 'committee', label: 'رقم اللجنة', column: '', visible: true, isBold: false },
+                { id: 'listNo', label: 'رقم الكشف', column: '', visible: true, isBold: false },
+                { id: 'extra', label: 'رقم الجلوس', column: '', visible: false, isBold: true }
+            ]
+        };
+
+        /**
+         * Toast Notification Helper (Replaces alert/confirm)
+         */
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+
+            const colors = {
+                success: 'bg-emerald-600 text-white border-emerald-700',
+                error: 'bg-rose-600 text-white border-rose-700',
+                info: 'bg-slate-800 text-white border-slate-900'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg border text-xs font-bold flex items-center gap-2 transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(6px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3800);
+        }
+
+        /**
+         * Show / Hide File Error Banner in Sidebar
+         */
+        function setFileError(msg) {
+            const box = document.getElementById('file-error-box');
+            const text = document.getElementById('file-error-message');
+            if (!msg) {
+                box.classList.add('hidden');
+                text.textContent = '';
+            } else {
+                text.textContent = msg;
+                box.classList.remove('hidden');
+            }
+        }
+
+        /**
+         * Safely escape HTML to prevent XSS from Excel cell values
+         */
+        function escapeHtml(value) {
+            if (value === null || value === undefined) return '';
+            return String(value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        /**
+         * Normalize Arabic & English text for reliable smart matching:
+         * - Removes diacritics (تشكيل) and tatweel (ـ)
+         * - Unifies أ/إ/آ -> ا, ة -> ه, ى -> ي
+         * - Collapses whitespace
+         */
+        function normalizeArabic(str) {
+            return String(str || '')
+                .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+                .replace(/[أإآ]/g, 'ا')
+                .replace(/ة/g, 'ه')
+                .replace(/ى/g, 'ي')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toLowerCase();
+        }
+
+        /**
+         * Pure JavaScript CSV Parser (Handles UTF-8 BOM, quotes, commas, semicolons, tabs)
+         */
+        function parseCSVTo2DArray(text) {
+            const cleaned = text.replace(/^\uFEFF/, '');
+            // Detect delimiter from first non-empty line
+            const firstLine = cleaned.split(/\r?\n/).find(l => l.trim().length > 0) || '';
+            let delimiter = ',';
+            const counts = {
+                ',': (firstLine.match(/,/g) || []).length,
+                ';': (firstLine.match(/;/g) || []).length,
+                '\t': (firstLine.match(/\t/g) || []).length
+            };
+            if (counts[';'] > counts[delimiter]) delimiter = ';';
+            if (counts['\t'] > counts[delimiter]) delimiter = '\t';
+
+            const rows = [];
+            let currentRow = [];
+            let currentVal = '';
+            let inQuotes = false;
+
+            for (let i = 0; i < cleaned.length; i++) {
+                const ch = cleaned[i];
+                const next = cleaned[i + 1];
+
+                if (inQuotes) {
+                    if (ch === '"' && next === '"') {
+                        currentVal += '"';
+                        i++;
+                    } else if (ch === '"') {
+                        inQuotes = false;
+                    } else {
+                        currentVal += ch;
+                    }
+                } else {
+                    if (ch === '"') {
+                        inQuotes = true;
+                    } else if (ch === delimiter) {
+                        currentRow.push(currentVal.trim());
+                        currentVal = '';
+                    } else if (ch === '\r' || ch === '\n') {
+                        if (ch === '\r' && next === '\n') i++;
+                        currentRow.push(currentVal.trim());
+                        if (currentRow.some(cell => cell !== '')) {
+                            rows.push(currentRow);
+                        }
+                        currentRow = [];
+                        currentVal = '';
+                    } else {
+                        currentVal += ch;
+                    }
+                }
+            }
+
+            if (currentVal.length > 0 || currentRow.length > 0) {
+                currentRow.push(currentVal.trim());
+                if (currentRow.some(cell => cell !== '')) {
+                    rows.push(currentRow);
+                }
+            }
+            return rows;
+        }
+
+        /**
+         * Smart Header Row Detection (Searches first 15 rows for keyword matches or >=2 text cells)
+         */
+        function detectHeaderRowIndex(rows2D) {
+            const keywords = [
+                'الاسم', 'اسم', 'الطالب', 'طالب', 'الصف', 'الفصل', 'الشعبه', 'شعبه',
+                'اللجنه', 'لجنه', 'الكشف', 'كشف', 'رقم', 'الجلوس', 'جلوس', 'مسلسل',
+                'name', 'student', 'grade', 'class', 'section', 'committee', 'seat'
+            ];
+
+            const maxScan = Math.min(rows2D.length, 15);
+            let bestRowIdx = -1;
+            let bestScore = 0;
+            let firstMultiTextRow = -1;
+
+            for (let r = 0; r < maxScan; r++) {
+                const row = rows2D[r] || [];
+                let score = 0;
+                let textCells = 0;
+
+                for (let c = 0; c < row.length; c++) {
+                    const cellRaw = String(row[c] ?? '').trim();
+                    if (!cellRaw) continue;
+
+                    const norm = normalizeArabic(cellRaw);
+                    if (isNaN(Number(cellRaw)) && norm.length >= 1) {
+                        textCells++;
+                    }
+                    if (keywords.some(k => norm.includes(k))) {
+                        score += 2;
+                    }
+                }
+
+                if (textCells >= 2 && firstMultiTextRow === -1) {
+                    firstMultiTextRow = r;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestRowIdx = r;
+                }
+            }
+
+            if (bestRowIdx !== -1 && bestScore >= 2) return bestRowIdx;
+            if (firstMultiTextRow !== -1) return firstMultiTextRow;
+            return 0;
+        }
+
+        /**
+         * Smart Arabic Column Auto-Mapping with Name-Column Fallback
+         */
+        function autoDetectColumns(headers, students) {
+            const findCol = (keywords, excludeCol = '') => {
+                return headers.find(h => {
+                    if (h === excludeCol) return false;
+                    const norm = normalizeArabic(h);
+                    return keywords.some(k => norm.includes(k));
+                }) || '';
+            };
+
+            // 1. Name column
+            let nameCol = findCol(['اسم الطالب', 'الاسم', 'اسم', 'الطالب', 'طالب', 'name', 'student']);
+            if (!nameCol && headers.length > 0) {
+                // Smart fallback: pick first column whose sample values look like Arabic/English text names
+                nameCol = headers.find(h => {
+                    const sampleVals = students.slice(0, 8).map(s => String(s[h] ?? '').trim()).filter(Boolean);
+                    if (sampleVals.length === 0) return false;
+                    const textCount = sampleVals.filter(v => isNaN(Number(v)) && v.length >= 3).length;
+                    return textCount >= Math.ceil(sampleVals.length / 2);
+                }) || headers[0];
+            }
+            state.fields[0].column = nameCol || '';
+
+            // 2. Grade / Section column(s)
+            const combinedGradeSection = findCol(['الصف / الشعبه', 'الصف/الشعبه', 'الصف والشعبه', 'صف / شعبه', 'صف/شعبه']);
+            if (combinedGradeSection) {
+                state.fields[1].column = combinedGradeSection;
+                state.sectionColumn = '';
+            } else {
+                const gradeCol = findCol(['الصف', 'صف', 'الفصل', 'فصل', 'المرحله', 'grade', 'class'], nameCol);
+                const sectionCol = findCol(['الشعبه', 'شعبه', 'القسم', 'section'], gradeCol || nameCol);
+                state.fields[1].column = gradeCol || '';
+                state.sectionColumn = (sectionCol && sectionCol !== state.fields[1].column) ? sectionCol : '';
+            }
+
+            // 3. Committee Number column
+            state.fields[2].column = findCol(['رقم اللجنه', 'اللجنه', 'لجنه', 'القاعه', 'قاعه', 'committee', 'room']) || '';
+
+            // 4. List Number column
+            const exactMeem = headers.find(h => normalizeArabic(h) === 'م');
+            state.fields[3].column = findCol(['رقم الكشف', 'الكشف', 'كشف', 'مسلسل', 'تسلسل', 'الترتيب', 'ترتيب', 'list', 'no']) || exactMeem || '';
+
+            // 5. Optional 5th extra column
+            state.fields[4].column = findCol(['رقم الجلوس', 'الجلوس', 'جلوس', 'seat', 'id']) || '';
+        }
+
+        /**
+         * Build structured headers & student objects from state.rawRows using state.headerRowIndex
+         */
+        function extractStudentsFromRawRows(headerIdx) {
+            if (!state.rawRows || state.rawRows.length === 0) {
+                state.headers = [];
+                state.students = [];
+                return;
+            }
+
+            const safeIdx = Math.max(0, Math.min(headerIdx, state.rawRows.length - 1));
+            state.headerRowIndex = safeIdx;
+
+            const rawHeaderRow = state.rawRows[safeIdx] || [];
+            // Determine max column count across header + data rows
+            let maxCols = rawHeaderRow.length;
+            for (let i = safeIdx + 1; i < Math.min(state.rawRows.length, safeIdx + 30); i++) {
+                if (state.rawRows[i] && state.rawRows[i].length > maxCols) {
+                    maxCols = state.rawRows[i].length;
+                }
+            }
+
+            // Build unique, clean column header names
+            const headers = [];
+            const usedNames = new Map();
+            for (let c = 0; c < maxCols; c++) {
+                let name = String(rawHeaderRow[c] ?? '').trim();
+                if (!name) name = `عمود ${c + 1}`;
+                if (usedNames.has(name)) {
+                    const count = usedNames.get(name) + 1;
+                    usedNames.set(name, count);
+                    name = `${name} (${count})`;
+                } else {
+                    usedNames.set(name, 1);
+                }
+                headers.push(name);
+            }
+
+            // Extract non-empty student rows below header row
+            const students = [];
+            for (let r = safeIdx + 1; r < state.rawRows.length; r++) {
+                const row = state.rawRows[r] || [];
+                const obj = {};
+                let hasAnyData = false;
+
+                for (let c = 0; c < headers.length; c++) {
+                    const val = row[c] !== undefined && row[c] !== null ? String(row[c]).trim() : '';
+                    obj[headers[c]] = val;
+                    if (val !== '') hasAnyData = true;
+                }
+
+                if (hasAnyData) {
+                    students.push(obj);
+                }
+            }
+
+            state.headers = headers;
+            state.students = students;
+            state.selectedCommittee = 'ALL';
+
+            autoDetectColumns(headers, students);
+            updateFileStatusUI();
+            renderFieldControls();
+            populateCommitteeFilter();
+            renderPages();
+        }
+
+        /**
+         * Load a specific sheet from state.workbook into state.rawRows
+         */
+        function loadSheetByName(sheetName) {
+            if (!state.workbook || !state.workbook.Sheets[sheetName]) return;
+            state.activeSheetName = sheetName;
+
+            const sheet = state.workbook.Sheets[sheetName];
+            const rows2D = XLSX.utils.sheet_to_json(sheet, {
+                header: 1,
+                defval: '',
+                blankrows: false,
+                raw: false
+            });
+
+            // Filter out completely blank rows
+            state.rawRows = rows2D.filter(row => Array.isArray(row) && row.some(cell => String(cell ?? '').trim() !== ''));
+
+            if (state.rawRows.length === 0) {
+                setFileError(`ورقة العمل "${sheetName}" فارغة ولا تحتوي على بيانات.`);
+                state.headers = [];
+                state.students = [];
+                updateFileStatusUI();
+                renderFieldControls();
+                populateCommitteeFilter();
+                renderPages();
+                return;
+            }
+
+            setFileError('');
+            const detectedIdx = detectHeaderRowIndex(state.rawRows);
+            document.getElementById('header-row-input').value = detectedIdx + 1;
+            extractStudentsFromRawRows(detectedIdx);
+        }
+
+        /**
+         * Reliable Excel / CSV File Upload Handler
+         */
+        function handleExcelFile(file) {
+            if (!file) return;
+            setFileError('');
+
+            const fileName = file.name;
+            const lowerName = fileName.toLowerCase();
+            const isCSV = lowerName.endsWith('.csv');
+
+            const reader = new FileReader();
+
+            reader.onerror = () => {
+                setFileError('حدث خطأ أثناء قراءة الملف من جهازك. يرجى المحاولة مرة أخرى.');
+                showToast('فشل في قراءة الملف.', 'error');
+            };
+
+            if (isCSV && typeof XLSX === 'undefined') {
+                // Pure JS CSV fallback if SheetJS didn't load
+                reader.onload = (e) => {
+                    try {
+                        const rows2D = parseCSVTo2DArray(e.target.result);
+                        if (rows2D.length === 0) {
+                            setFileError('ملف CSV فارغ ولا يحتوي على بيانات.');
+                            return;
+                        }
+                        state.workbook = null;
+                        state.fileName = fileName;
+                        state.sheetNames = ['CSV'];
+                        state.activeSheetName = 'CSV';
+                        state.rawRows = rows2D;
+
+                        populateSheetSelector();
+                        const detectedIdx = detectHeaderRowIndex(rows2D);
+                        document.getElementById('header-row-input').value = detectedIdx + 1;
+                        extractStudentsFromRawRows(detectedIdx);
+                        showToast(`تم استيراد ${state.students.length} طالب من ملف CSV بنجاح.`, 'success');
+                    } catch (err) {
+                        console.error(err);
+                        setFileError('تعذر تحليل ملف CSV. تأكد من سلامة تنسيق الملف.');
+                    }
+                };
+                reader.readAsText(file, 'UTF-8');
+                return;
+            }
+
+            reader.onload = (e) => {
+                try {
+                    if (isCSV) {
+                        // Decode UTF-8 explicitly for Arabic CSV files so characters never corrupt
+                        const decoder = new TextDecoder('utf-8');
+                        const text = decoder.decode(new Uint8Array(e.target.result));
+                        const rows2D = parseCSVTo2DArray(text);
+                        if (rows2D.length === 0) {
+                            setFileError('ملف CSV فارغ ولا يحتوي على بيانات.');
+                            return;
+                        }
+                        state.workbook = null;
+                        state.fileName = fileName;
+                        state.sheetNames = ['CSV'];
+                        state.activeSheetName = 'CSV';
+                        state.rawRows = rows2D;
+
+                        populateSheetSelector();
+                        const detectedIdx = detectHeaderRowIndex(rows2D);
+                        document.getElementById('header-row-input').value = detectedIdx + 1;
+                        extractStudentsFromRawRows(detectedIdx);
+                        showToast(`تم استيراد ${state.students.length} طالب بنجاح.`, 'success');
+                        return;
+                    }
+
+                    if (typeof XLSX === 'undefined') {
+                        setFileError('مكتبة قراءة الإكسل (SheetJS) لم تكتمل بعد. تأكد من الاتصال بالإنترنت أو احفظ الملف بصيغة CSV.');
+                        showToast('تعذر تحميل مكتبة الإكسل.', 'error');
+                        return;
+                    }
+
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, {
+                        type: 'array',
+                        cellText: true,
+                        cellDates: true
+                    });
+
+                    if (!workbook || !workbook.SheetNames || workbook.SheetNames.length === 0) {
+                        setFileError('الملف لا يحتوي على أي أوراق عمل (Sheets).');
+                        return;
+                    }
+
+                    state.workbook = workbook;
+                    state.fileName = fileName;
+                    state.sheetNames = workbook.SheetNames;
+
+                    // Pick the first sheet that actually contains data
+                    let chosenSheet = workbook.SheetNames[0];
+                    for (const sName of workbook.SheetNames) {
+                        const testRows = XLSX.utils.sheet_to_json(workbook.Sheets[sName], { header: 1, defval: '', blankrows: false });
+                        if (testRows.some(r => Array.isArray(r) && r.some(c => String(c ?? '').trim() !== ''))) {
+                            chosenSheet = sName;
+                            break;
+                        }
+                    }
+
+                    populateSheetSelector(chosenSheet);
+                    loadSheetByName(chosenSheet);
+
+                    if (state.students.length > 0) {
+                        showToast(`تم تحميل ${state.students.length} طالب من "${fileName}" بنجاح.`, 'success');
+                    } else {
+                        showToast('تم قراءة الملف ولكن لم يتم العثور على صفوف طلاب أسفل صف العناوين.', 'info');
+                    }
+                } catch (err) {
+                    console.error('Excel Parse Error:', err);
+                    setFileError('تعذر قراءة ملف الإكسل. تأكد من أن الملف غير تالف وغير محمي بكلمة مرور (صيغ .xlsx أو .xls أو .csv).');
+                    showToast('حدث خطأ أثناء قراءة الملف.', 'error');
+                }
+            };
+
+            reader.readAsArrayBuffer(file);
+        }
+
+        /**
+         * Populate Sheet Selector Dropdown
+         */
+        function populateSheetSelector(selectedName) {
+            const select = document.getElementById('sheet-selector');
+            const wrap = document.getElementById('sheet-selector-wrap');
+            select.innerHTML = '';
+
+            state.sheetNames.forEach(name => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                if (name === selectedName) opt.selected = true;
+                select.appendChild(opt);
+            });
+
+            wrap.style.opacity = state.sheetNames.length > 1 ? '1' : '0.75';
+            select.disabled = state.sheetNames.length <= 1;
+        }
+
+        /**
+         * Update Green File Status Card in Sidebar
+         */
+        function updateFileStatusUI() {
+            const card = document.getElementById('file-status-card');
+            if (!state.fileName) {
+                card.classList.add('hidden');
+                return;
+            }
+            card.classList.remove('hidden');
+            document.getElementById('status-filename').textContent = state.fileName;
+            document.getElementById('status-sheetname').textContent = state.activeSheetName || '-';
+            document.getElementById('status-count').textContent = state.students.length;
+            document.getElementById('status-columns').textContent =
+                state.headers.length > 0 ? `الأعمدة المكتشفة: ${state.headers.join(' • ')}` : 'لم يتم اكتشاف أعمدة';
+        }
+
+        /**
+         * Open Quick Data Preview Modal (First 10 rows)
+         */
+        function openDataPreviewModal() {
+            const modal = document.getElementById('data-modal');
+            const table = document.getElementById('modal-preview-table');
+            const thead = table.querySelector('thead');
+            const tbody = table.querySelector('tbody');
+
+            document.getElementById('modal-subtitle').textContent =
+                `الملف: ${state.fileName} | الورقة: ${state.activeSheetName} | إجمالي الطلاب: ${state.students.length}`;
+
+            thead.innerHTML = '';
+            tbody.innerHTML = '';
+
+            if (state.headers.length === 0 || state.students.length === 0) {
+                tbody.innerHTML = '<tr><td class="p-6 text-center text-slate-500 font-bold">لا توجد بيانات للعرض.</td></tr>';
+            } else {
+                const trHead = document.createElement('tr');
+                trHead.innerHTML = `<th class="px-3 py-2 border-b border-slate-200 text-slate-500">#</th>` +
+                    state.headers.map(h => `<th class="px-3 py-2 border-b border-slate-200 whitespace-nowrap">${escapeHtml(h)}</th>`).join('');
+                thead.appendChild(trHead);
+
+                const previewRows = state.students.slice(0, 10);
+                previewRows.forEach((student, idx) => {
+                    const tr = document.createElement('tr');
+                    tr.className = idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70';
+                    tr.innerHTML = `<td class="px-3 py-2 text-slate-400 font-bold">${idx + 1}</td>` +
+                        state.headers.map(h => `<td class="px-3 py-2 whitespace-nowrap">${escapeHtml(student[h])}</td>`).join('');
+                    tbody.appendChild(tr);
+                });
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeDataPreviewModal() {
+            const modal = document.getElementById('data-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        /**
+         * Sync all Committee Number visibility toggles (Tab 1, Tab 3, Field List)
+         */
+        function setCommitteeVisibility(isVisible) {
+            const commField = state.fields.find(f => f.id === 'committee');
+            if (commField) commField.visible = isVisible;
+
+            const quickToggle = document.getElementById('toggle-committee-quick');
+            const mainToggle = document.getElementById('toggle-committee-main');
+            if (quickToggle) quickToggle.checked = isVisible;
+            if (mainToggle) mainToggle.checked = isVisible;
+
+            renderFieldControls();
+            renderPages();
+        }
+
+        /**
+         * Update @page CSS rule dynamically to match Portrait/Landscape
+         */
+        function updateDynamicPageCSS() {
+            const styleEl = document.getElementById('dynamic-page-style');
+            styleEl.textContent = `@page { size: A4 ${state.orientation}; margin: 0; }`;
+        }
+
+        /**
+         * Populate Committee Filter Dropdown
+         */
+        function populateCommitteeFilter() {
+            const select = document.getElementById('committee-filter');
+            const committeeField = state.fields.find(f => f.id === 'committee');
+            const colName = committeeField ? committeeField.column : '';
+
+            const uniqueCommittees = new Set();
+            if (colName && state.students.length > 0) {
+                state.students.forEach(row => {
+                    const val = row[colName];
+                    if (val !== undefined && val !== null && String(val).trim() !== '') {
+                        uniqueCommittees.add(String(val).trim());
+                    }
+                });
+            }
+
+            const prevValue = state.selectedCommittee;
+            select.innerHTML = `<option value="ALL">جميع اللجان (${state.students.length} طالب)</option>`;
+
+            Array.from(uniqueCommittees).forEach(comm => {
+                const count = state.students.filter(r => String(r[colName] || '').trim() === comm).length;
+                const opt = document.createElement('option');
+                opt.value = comm;
+                opt.textContent = `${comm} (${count} طالب)`;
+                select.appendChild(opt);
+            });
+
+            if (prevValue !== 'ALL' && uniqueCommittees.has(prevValue)) {
+                select.value = prevValue;
+            } else {
+                state.selectedCommittee = 'ALL';
+                select.value = 'ALL';
+            }
+
+            document.getElementById('committee-count-badge').textContent =
+                uniqueCommittees.size > 0 ? `${uniqueCommittees.size} لجنة` : 'الكل';
+        }
+
+        /**
+         * Get filtered students array
+         */
+        function getFilteredStudents() {
+            if (state.selectedCommittee === 'ALL') return state.students;
+            const committeeField = state.fields.find(f => f.id === 'committee');
+            const colName = committeeField ? committeeField.column : '';
+            if (!colName) return state.students;
+
+            return state.students.filter(row => String(row[colName] || '').trim() === state.selectedCommittee);
+        }
+
+        /**
+         * Render Field Mapping Controls inside Sidebar Tab 3
+         */
+        function renderFieldControls() {
+            const container = document.getElementById('fields-mapping-container');
+            container.innerHTML = '';
+
+            state.fields.forEach((field, idx) => {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'bg-white border border-slate-200 rounded-xl p-2.5 space-y-2 shadow-2xs';
+
+                const headerRow = document.createElement('div');
+                headerRow.className = 'flex items-center justify-between gap-2';
+
+                const toggleWrap = document.createElement('label');
+                toggleWrap.className = 'flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer';
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.checked = field.visible;
+                checkbox.className = 'w-4 h-4 accent-blue-600 rounded cursor-pointer';
+                checkbox.addEventListener('change', (e) => {
+                    if (field.id === 'committee') {
+                        setCommitteeVisibility(e.target.checked);
+                    } else {
+                        state.fields[idx].visible = e.target.checked;
+                        renderPages();
+                    }
+                });
+
+                const badgeTitle = document.createElement('span');
+                badgeTitle.textContent = idx === 4 ? 'حقل خامس (إضافي)' : `حقل ${idx + 1}`;
+                toggleWrap.appendChild(checkbox);
+                toggleWrap.appendChild(badgeTitle);
+                headerRow.appendChild(toggleWrap);
+
+                const inputsGrid = document.createElement('div');
+                inputsGrid.className = 'grid grid-cols-2 gap-2';
+
+                // Editable Label
+                const labelInput = document.createElement('input');
+                labelInput.type = 'text';
+                labelInput.value = field.label;
+                labelInput.placeholder = 'التسمية...';
+                labelInput.className = 'w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500';
+                labelInput.addEventListener('input', (e) => {
+                    state.fields[idx].label = e.target.value;
+                    renderPages();
+                });
+
+                // Column Selector
+                const colSelect = document.createElement('select');
+                colSelect.className = 'w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500';
+
+                const emptyOpt = document.createElement('option');
+                emptyOpt.value = '';
+                emptyOpt.textContent = state.headers.length > 0 ? '-- بدون عمود --' : '-- ارفع إكسل أولاً --';
+                colSelect.appendChild(emptyOpt);
+
+                state.headers.forEach(h => {
+                    const opt = document.createElement('option');
+                    opt.value = h;
+                    opt.textContent = h;
+                    if (h === field.column) opt.selected = true;
+                    colSelect.appendChild(opt);
+                });
+
+                colSelect.addEventListener('change', (e) => {
+                    state.fields[idx].column = e.target.value;
+                    if (field.id === 'committee') {
+                        populateCommitteeFilter();
+                    }
+                    renderPages();
+                });
+
+                inputsGrid.appendChild(labelInput);
+                inputsGrid.appendChild(colSelect);
+
+                wrapper.appendChild(headerRow);
+                wrapper.appendChild(inputsGrid);
+
+                // Optional separate Section (الشعبة) column selector under Grade field
+                if (field.id === 'grade') {
+                    const sectionBox = document.createElement('div');
+                    sectionBox.className = 'pt-1.5 border-t border-slate-100';
+
+                    const secLabel = document.createElement('label');
+                    secLabel.className = 'block text-[11px] font-semibold text-slate-500 mb-1';
+                    secLabel.textContent = 'عمود الشعبة المنفصل (اختياري - يُدمج كـ: الصف / الشعبة):';
+
+                    const secSelect = document.createElement('select');
+                    secSelect.className = 'w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500';
+
+                    const defaultSecOpt = document.createElement('option');
+                    defaultSecOpt.value = '';
+                    defaultSecOpt.textContent = 'غير مستخدم / مدمج في عمود الصف';
+                    secSelect.appendChild(defaultSecOpt);
+
+                    state.headers.forEach(h => {
+                        const opt = document.createElement('option');
+                        opt.value = h;
+                        opt.textContent = h;
+                        if (h === state.sectionColumn) opt.selected = true;
+                        secSelect.appendChild(opt);
+                    });
+
+                    secSelect.addEventListener('change', (e) => {
+                        state.sectionColumn = e.target.value;
+                        renderPages();
+                    });
+
+                    sectionBox.appendChild(secLabel);
+                    sectionBox.appendChild(secSelect);
+                    wrapper.appendChild(sectionBox);
+                }
+
+                container.appendChild(wrapper);
+            });
+        }
+
+        /**
+         * Build HTML for a single seat card (supports both Real Data and Blank Template Mode)
+         */
+        function buildCardElement(studentOrNull, activeFields, isTemplateMode) {
+            const card = document.createElement('div');
+            card.className = 'seat-card';
+
+            if (state.borderStyle === 'none') {
+                card.style.border = 'none';
+            } else {
+                const effectiveWidth = state.borderStyle === 'double' ? Math.max(3, state.borderWidth) : state.borderWidth;
+                card.style.border = `${effectiveWidth}px ${state.borderStyle} #1e293b`;
+            }
+
+            card.style.borderRadius = `${state.borderRadius}px`;
+            card.style.padding = `${state.paddingMm}mm`;
+            card.style.fontSize = `${state.fontSize}px`;
+            card.style.lineHeight = state.lineHeight;
+            card.style.textAlign = state.textAlign;
+
+            let cardHtml = '';
+
+            // Optional Cut Marks at corners
+            if (state.showCutMarks) {
+                cardHtml += `
+                    <span class="cut-mark cut-mark-tl"></span>
+                    <span class="cut-mark cut-mark-tr"></span>
+                    <span class="cut-mark cut-mark-bl"></span>
+                    <span class="cut-mark cut-mark-br"></span>
+                `;
+            }
+
+            // Optional School/Exam Header
+            if (state.showSchoolHeader && state.schoolHeaderText.trim()) {
+                cardHtml += `
+                    <div style="font-size: ${Math.max(10, state.fontSize - 2)}px; font-weight: 800; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin-bottom: 6px; text-align: center;">
+                        ${escapeHtml(state.schoolHeaderText)}
+                    </div>
+                `;
+            }
+
+            // Card Data Rows
+            cardHtml += '<div class="flex flex-col justify-center gap-0.5">';
+            activeFields.forEach(field => {
+                const labelStr = escapeHtml(field.label);
+                const fontWeight = (state.boldValues || field.isBold) ? '700' : '600';
+                const nameSizeStyle = field.id === 'name' ? `font-size: ${state.fontSize + 1}px;` : '';
+
+                if (isTemplateMode) {
+                    // Blank Template Preview: show labels only + subtle dotted placeholder line
+                    cardHtml += `
+                        <div style="${nameSizeStyle} color: #000000; word-break: break-word;">
+                            ${labelStr ? `<span style="font-weight: 700; color: #1e293b;">${labelStr} :</span>` : ''}
+                            <span class="template-placeholder-line" style="width: ${field.id === 'name' ? '58%' : '40%'};"></span>
+                        </div>
+                    `;
+                } else {
+                    let rawVal = field.column ? studentOrNull[field.column] : '';
+
+                    // Combine Grade & separate Section column as "الصف / الشعبة" when both are mapped
+                    if (field.id === 'grade' && state.sectionColumn) {
+                        const gradePart = String(rawVal ?? '').trim();
+                        const sectionPart = String(studentOrNull[state.sectionColumn] ?? '').trim();
+                        if (gradePart && sectionPart) {
+                            rawVal = `${gradePart} / ${sectionPart}`;
+                        } else {
+                            rawVal = gradePart || sectionPart;
+                        }
+                    }
+
+                    const valStr = escapeHtml(rawVal);
+                    cardHtml += `
+                        <div style="${nameSizeStyle} color: #000000; word-break: break-word;">
+                            ${labelStr ? `<span style="font-weight: 700; color: #1e293b;">${labelStr} : </span>` : ''}
+                            <span style="font-weight: ${fontWeight};">${valStr}</span>
+                        </div>
+                    `;
+                }
+            });
+            cardHtml += '</div>';
+
+            card.innerHTML = cardHtml;
+            return card;
+        }
+
+        /**
+         * Core Rendering Engine:
+         * - When students.length === 0: Renders 1 real A4 Blank Template Sheet with cols*rows empty cards
+         * - When students.length > 0: Renders real student data across exact Single-Sided A4 pages
+         */
+        function renderPages() {
+            const container = document.getElementById('pages-container');
+            const isTemplateMode = state.students.length === 0;
+            const filtered = isTemplateMode ? [] : getFilteredStudents();
+            const cardsPerPage = state.cols * state.rows;
+            const totalPages = isTemplateMode ? 1 : (filtered.length > 0 ? Math.ceil(filtered.length / cardsPerPage) : 0);
+
+            // Toggle Template Mode Banner & Preview Status Indicator
+            const banner = document.getElementById('template-mode-banner');
+            const statusDot = document.getElementById('preview-status-dot');
+            const statusText = document.getElementById('preview-status-text');
+
+            if (isTemplateMode) {
+                banner.classList.remove('hidden');
+                statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500';
+                statusText.textContent = 'معاينة نموذج فارغ (A4 - وجه واحد)';
+            } else {
+                banner.classList.add('hidden');
+                statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse';
+                statusText.textContent = 'معاينة الطباعة الحية بالبيانات (A4 - وجه واحد)';
+            }
+
+            // Update Stats in Header & Sidebar
+            document.getElementById('stat-students').textContent = filtered.length;
+            document.getElementById('stat-pages').textContent = totalPages;
+            document.getElementById('stat-per-page').textContent = `${cardsPerPage} بطاقات / صفحة`;
+            document.getElementById('stat-students-side').textContent = filtered.length;
+            document.getElementById('stat-pages-side').textContent = totalPages;
+            document.getElementById('grid-summary-badge').textContent = `${cardsPerPage} بطاقات / وجه`;
+
+            container.innerHTML = '';
+
+            // Filter resulted in 0 students (only when data IS loaded)
+            if (!isTemplateMode && filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="no-print bg-white rounded-2xl p-10 text-center shadow-md border border-slate-200 max-w-md mx-auto mt-10">
+                        <p class="text-slate-700 font-bold text-base">لا توجد بيانات مطابقة للتصفية الحالية</p>
+                        <p class="text-slate-500 text-xs mt-1">قم بتغيير اختيار رقم اللجنة من القائمة الجانبية.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            const activeFields = state.fields.filter(f => f.visible);
+
+            for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+                // Page indicator label (visible on screen, hidden on print)
+                const pageBadge = document.createElement('div');
+                pageBadge.className = 'page-label-badge no-print text-center mb-1.5';
+                const orientLabel = state.orientation === 'portrait' ? 'رأسي' : 'أفقي';
+                pageBadge.innerHTML = isTemplateMode
+                    ? `<span class="inline-block bg-amber-600 text-white text-[11px] font-bold px-3 py-0.5 rounded-full">نموذج معاينة فارغ — صفحة A4 ${orientLabel} (${cardsPerPage} بطاقات)</span>`
+                    : `<span class="inline-block bg-slate-700/85 text-white text-[11px] font-bold px-3 py-0.5 rounded-full">صفحة ${pageIdx + 1} من ${totalPages} (وجه واحد - A4 ${orientLabel})</span>`;
+                container.appendChild(pageBadge);
+
+                // A4 Page Sheet
+                const pageEl = document.createElement('div');
+                pageEl.className = `a4-page ${state.orientation}`;
+                pageEl.style.padding = `${state.marginMm}mm`;
+                pageEl.style.gap = `${state.gapMm}mm`;
+                pageEl.style.gridTemplateColumns = `repeat(${state.cols}, minmax(0, 1fr))`;
+                pageEl.style.gridTemplateRows = `repeat(${state.rows}, minmax(0, 1fr))`;
+
+                if (isTemplateMode) {
+                    // Render full grid of blank template cards
+                    for (let i = 0; i < cardsPerPage; i++) {
+                        pageEl.appendChild(buildCardElement(null, activeFields, true));
+                    }
+                } else {
+                    const start = pageIdx * cardsPerPage;
+                    const pageStudents = filtered.slice(start, start + cardsPerPage);
+
+                    pageStudents.forEach(student => {
+                        pageEl.appendChild(buildCardElement(student, activeFields, false));
+                    });
+
+                    // Fill remaining slots with invisible placeholders to keep exact card dimensions
+                    const remaining = cardsPerPage - pageStudents.length;
+                    for (let r = 0; r < remaining; r++) {
+                        const emptyCard = document.createElement('div');
+                        emptyCard.className = 'seat-card seat-card-empty';
+                        pageEl.appendChild(emptyCard);
+                    }
+                }
+
+                container.appendChild(pageEl);
+            }
+
+            applyZoom();
+        }
+
+        /**
+         * Apply CSS Scale Zoom to the Preview Wrapper
+         */
+        function applyZoom() {
+            const wrapper = document.getElementById('pages-scale-wrapper');
+            const zoomLabel = document.getElementById('zoom-level-text');
+            if (!wrapper || !zoomLabel) return;
+
+            wrapper.style.transform = `scale(${state.zoom})`;
+            zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+        }
+
+        /**
+         * Automatically Fit A4 Sheet Width to Preview Container
+         */
+        function fitZoomToScreen() {
+            const scrollArea = document.getElementById('preview-scroll-area');
+            if (!scrollArea) return;
+
+            const availableWidth = scrollArea.clientWidth - 48;
+            // Approximate pixel width of A4 at 96dpi (210mm ≈ 794px, 297mm ≈ 1123px)
+            const pagePixelWidth = state.orientation === 'portrait' ? 794 : 1123;
+            const idealZoom = Math.min(1.05, Math.max(0.32, availableWidth / pagePixelWidth));
+
+            state.zoom = Math.round(idealZoom * 100) / 100;
+            applyZoom();
+        }
+
+        /**
+         * Clear all loaded student data and return to Blank A4 Template Preview
+         */
+        function clearAllData() {
+            state.workbook = null;
+            state.fileName = '';
+            state.sheetNames = [];
+            state.activeSheetName = '';
+            state.rawRows = [];
+            state.headerRowIndex = 0;
+            state.headers = [];
+            state.students = [];
+            state.selectedCommittee = 'ALL';
+            state.sectionColumn = '';
+            state.fields.forEach(f => { f.column = ''; });
+
+            setFileError('');
+            updateFileStatusUI();
+            renderFieldControls();
+            populateCommitteeFilter();
+            renderPages();
+            showToast('تم مسح البيانات والعودة إلى معاينة النموذج الفارغ.', 'info');
+        }
+
+        /**
+         * Generate and Download Ready-to-Use Excel Template (.xlsx or UTF-8 BOM CSV fallback)
+         */
+        function downloadExcelTemplate() {
+            try {
+                if (typeof XLSX !== 'undefined') {
+                    const ws = XLSX.utils.json_to_sheet(TEMPLATE_STUDENTS);
+                    ws['!views'] = [{ RTL: true }];
+                    ws['!cols'] = [
+                        { wch: 30 }, // الاسم
+                        { wch: 16 }, // الصف / الشعبة
+                        { wch: 18 }, // رقم اللجنة
+                        { wch: 12 }  // رقم الكشف
+                    ];
+
+                    const wb = XLSX.utils.book_new();
+                    XLSX.utils.book_append_sheet(wb, ws, 'بيانات الطلاب');
+                    XLSX.writeFile(wb, 'نموذج_أرقام_الجلوس.xlsx');
+                    showToast('تم تحميل نموذج الإكسل الجاهز (.xlsx) بنجاح.', 'success');
+                    return;
+                }
+
+                // UTF-8 BOM CSV Fallback if SheetJS CDN is unavailable
+                const headers = ['الاسم', 'الصف / الشعبة', 'رقم اللجنة', 'رقم الكشف'];
+                const csvLines = [
+                    headers.join(','),
+                    ...TEMPLATE_STUDENTS.map(row =>
+                        headers.map(h => `"${String(row[h] || '').replace(/"/g, '""')}"`).join(',')
+                    )
+                ];
+                const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'نموذج_أرقام_الجلوس.csv';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+                showToast('تم تحميل نموذج البيانات بصيغة CSV بنجاح.', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('تعذر إنشاء ملف النموذج.', 'error');
+            }
+        }
+
+        /**
+         * Bind All UI Event Listeners
+         */
+        function initEventListeners() {
+            // 1. Sidebar Tabs
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const target = btn.getAttribute('data-tab');
+                    document.querySelectorAll('.tab-btn').forEach(b => {
+                        b.classList.remove('bg-blue-600', 'text-white', 'shadow-xs');
+                        b.classList.add('text-slate-600', 'hover:bg-slate-200/70');
+                    });
+                    btn.classList.add('bg-blue-600', 'text-white', 'shadow-xs');
+                    btn.classList.remove('text-slate-600', 'hover:bg-slate-200/70');
+
+                    document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+                    document.getElementById(`tab-${target}`).classList.remove('hidden');
+                });
+            });
+
+            // 2. Mobile Sidebar Drawer Toggle
+            const sidebar = document.getElementById('sidebar');
+            const backdrop = document.getElementById('sidebar-backdrop');
+            const toggleSidebar = (open) => {
+                if (open) {
+                    sidebar.classList.remove('translate-x-full');
+                    backdrop.classList.remove('hidden');
+                } else {
+                    sidebar.classList.add('translate-x-full');
+                    backdrop.classList.add('hidden');
+                }
+            };
+            document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+                toggleSidebar(sidebar.classList.contains('translate-x-full'));
+            });
+            backdrop.addEventListener('click', () => toggleSidebar(false));
+
+            // 3. Excel File Dropzone, Banner Upload Button & Input
+            const dropzone = document.getElementById('dropzone');
+            const fileInput = document.getElementById('excel-file-input');
+
+            dropzone.addEventListener('click', () => fileInput.click());
+            document.getElementById('banner-upload-btn').addEventListener('click', () => fileInput.click());
+
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                    handleExcelFile(e.target.files[0]);
+                    fileInput.value = ''; // Allow re-uploading the same modified file
+                }
+            });
+
+            dropzone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropzone.classList.add('border-blue-600', 'bg-blue-100/60');
+            });
+            dropzone.addEventListener('dragleave', () => {
+                dropzone.classList.remove('border-blue-600', 'bg-blue-100/60');
+            });
+            dropzone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropzone.classList.remove('border-blue-600', 'bg-blue-100/60');
+                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleExcelFile(e.dataTransfer.files[0]);
+                }
+            });
+
+            // Sheet Selector Change
+            document.getElementById('sheet-selector').addEventListener('change', (e) => {
+                loadSheetByName(e.target.value);
+            });
+
+            // Manual Header Row Change (1-based input -> 0-based index)
+            document.getElementById('header-row-input').addEventListener('change', (e) => {
+                const val = parseInt(e.target.value, 10);
+                if (!isNaN(val) && val >= 1 && state.rawRows.length > 0) {
+                    extractStudentsFromRawRows(val - 1);
+                }
+            });
+
+            // Data Preview Modal
+            document.getElementById('open-data-modal-btn').addEventListener('click', openDataPreviewModal);
+            document.getElementById('close-modal-btn').addEventListener('click', closeDataPreviewModal);
+            document.getElementById('close-modal-footer-btn').addEventListener('click', closeDataPreviewModal);
+            document.getElementById('data-modal').addEventListener('click', (e) => {
+                if (e.target.id === 'data-modal') closeDataPreviewModal();
+            });
+
+            // Clear Data & Download Template
+            document.getElementById('clear-data-main-btn').addEventListener('click', clearAllData);
+            document.getElementById('download-template-btn').addEventListener('click', downloadExcelTemplate);
+
+            // Prominent Committee Number visibility toggles (synced)
+            document.getElementById('toggle-committee-quick').addEventListener('change', (e) => {
+                setCommitteeVisibility(e.target.checked);
+            });
+            document.getElementById('toggle-committee-main').addEventListener('change', (e) => {
+                setCommitteeVisibility(e.target.checked);
+            });
+
+            // Committee Filter
+            document.getElementById('committee-filter').addEventListener('change', (e) => {
+                state.selectedCommittee = e.target.value;
+                renderPages();
+            });
+
+            // 4. Orientation Buttons
+            const btnPortrait = document.getElementById('orient-portrait');
+            const btnLandscape = document.getElementById('orient-landscape');
+
+            const setOrientation = (orient) => {
+                state.orientation = orient;
+                if (orient === 'portrait') {
+                    btnPortrait.className = 'orient-btn py-2.5 px-3 rounded-xl border-2 border-blue-600 bg-blue-50 text-blue-700 font-bold text-xs flex flex-col items-center gap-1.5 transition cursor-pointer';
+                    btnLandscape.className = 'orient-btn py-2.5 px-3 rounded-xl border-2 border-slate-200 bg-white text-slate-600 hover:border-slate-300 font-bold text-xs flex flex-col items-center gap-1.5 transition cursor-pointer';
+                } else {
+                    btnLandscape.className = 'orient-btn py-2.5 px-3 rounded-xl border-2 border-blue-600 bg-blue-50 text-blue-700 font-bold text-xs flex flex-col items-center gap-1.5 transition cursor-pointer';
+                    btnPortrait.className = 'orient-btn py-2.5 px-3 rounded-xl border-2 border-slate-200 bg-white text-slate-600 hover:border-slate-300 font-bold text-xs flex flex-col items-center gap-1.5 transition cursor-pointer';
+                }
+                updateDynamicPageCSS();
+                renderPages();
+                fitZoomToScreen();
+            };
+
+            btnPortrait.addEventListener('click', () => setOrientation('portrait'));
+            btnLandscape.addEventListener('click', () => setOrientation('landscape'));
+
+            // 5. Layout & Typography Sliders
+            const bindSlider = (id, valId, stateKey, suffix = '', isFloat = false) => {
+                const input = document.getElementById(id);
+                const valEl = document.getElementById(valId);
+                input.addEventListener('input', (e) => {
+                    const num = isFloat ? parseFloat(e.target.value) : parseInt(e.target.value, 10);
+                    state[stateKey] = num;
+                    valEl.textContent = `${num}${suffix}`;
+                    renderPages();
+                });
+            };
+
+            bindSlider('input-cols', 'val-cols', 'cols');
+            bindSlider('input-rows', 'val-rows', 'rows');
+            bindSlider('input-gap', 'val-gap', 'gapMm', ' ملم');
+            bindSlider('input-margin', 'val-margin', 'marginMm', ' ملم');
+            bindSlider('input-padding', 'val-padding', 'paddingMm', ' ملم');
+            bindSlider('input-font-size', 'val-font-size', 'fontSize', ' px');
+            bindSlider('input-line-height', 'val-line-height', 'lineHeight', '', true);
+            bindSlider('input-border-radius', 'val-border-radius', 'borderRadius', 'px');
+
+            // Quick Grid Presets
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const [c, r] = btn.getAttribute('data-preset').split('x').map(Number);
+                    state.cols = c;
+                    state.rows = r;
+                    document.getElementById('input-cols').value = c;
+                    document.getElementById('val-cols').textContent = c;
+                    document.getElementById('input-rows').value = r;
+                    document.getElementById('val-rows').textContent = r;
+                    renderPages();
+                });
+            });
+
+            // Cut Marks Toggle
+            document.getElementById('toggle-cut-marks').addEventListener('change', (e) => {
+                state.showCutMarks = e.target.checked;
+                renderPages();
+            });
+
+            // 6. Card Styling & Optional Header
+            document.getElementById('toggle-school-header').addEventListener('change', (e) => {
+                state.showSchoolHeader = e.target.checked;
+                renderPages();
+            });
+            document.getElementById('input-school-header').addEventListener('input', (e) => {
+                state.schoolHeaderText = e.target.value;
+                if (state.showSchoolHeader) renderPages();
+            });
+            document.getElementById('input-border-style').addEventListener('change', (e) => {
+                state.borderStyle = e.target.value;
+                renderPages();
+            });
+            document.getElementById('input-border-width').addEventListener('change', (e) => {
+                state.borderWidth = parseFloat(e.target.value);
+                renderPages();
+            });
+            document.getElementById('input-text-align').addEventListener('change', (e) => {
+                state.textAlign = e.target.value;
+                renderPages();
+            });
+            document.getElementById('toggle-bold-values').addEventListener('change', (e) => {
+                state.boldValues = e.target.checked;
+                renderPages();
+            });
+
+            // 7. Zoom Controls
+            document.getElementById('zoom-in-btn').addEventListener('click', () => {
+                state.zoom = Math.min(1.5, Math.round((state.zoom + 0.1) * 100) / 100);
+                applyZoom();
+            });
+            document.getElementById('zoom-out-btn').addEventListener('click', () => {
+                state.zoom = Math.max(0.3, Math.round((state.zoom - 0.1) * 100) / 100);
+                applyZoom();
+            });
+            document.getElementById('zoom-fit-btn').addEventListener('click', fitZoomToScreen);
+
+            // 8. Print Button
+            document.getElementById('print-btn').addEventListener('click', () => {
+                updateDynamicPageCSS();
+                window.print();
+            });
+
+            // Refit on window resize
+            window.addEventListener('resize', () => {
+                fitZoomToScreen();
+            });
+        }
+
+        /**
+         * Application Initialization
+         */
+        window.addEventListener('DOMContentLoaded', () => {
+            updateDynamicPageCSS();
+            renderFieldControls();
+            populateCommitteeFilter();
+            initEventListeners();
+            renderPages();
+            fitZoomToScreen();
+        });
+    </script>
+</body>
+</html>
